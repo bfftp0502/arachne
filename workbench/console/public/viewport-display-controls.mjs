@@ -124,6 +124,44 @@ export function createViewportDisplayControls({ctx,view,viewport,change,onMode,o
     buttons.set(value,button);shading.append(button);
   }
   const shadingMenu=menu(shading,'着色设置');
+  // The extension only opts in. File selection and GPU resources stay in the host.
+  const mipButton=toggle('Mipmap 预览',icon('<path d="m2 6 8-4 8 4-8 4zM2 10l8 4 8-4M2 14l8 4 8-4"/>'),()=>{
+    if(viewport.mipPreview.ready)activateMip();
+    else picker.click();
+  });
+  mipButton.dataset.flow='viewport.shading.mipmap';
+  const picker=document.createElement('input');
+  picker.type='file';picker.multiple=true;picker.accept='.dds';
+  const reload=el('button','viewport-display-render-settings');
+  reload.type='button';reload.textContent='Mipmap 预览 · 选择 DDS…';
+  reload.onclick=()=>picker.click();
+  function activateMip(){
+    mode='mipmap';channel='';update();onMode();
+  }
+  function leaveMip(){
+    if(previousShading==='mipmap')previousShading='material';
+    if(mode==='mipmap')buttons.get('material').click();
+  }
+  picker.onchange=async()=>{
+    const files=Array.from(picker.files);picker.value='';
+    if(!files.length||!buttons.has('mipmap'))return;
+    try{
+      if(await viewport.loadMipPreview(files)&&!signal.aborted&&buttons.has('mipmap')){
+        shadingMenu.details.open=false;activateMip();
+      }
+    }catch(error){if(!signal.aborted)ctx.error(error);}
+  };
+  function syncMip(){
+    if(document.documentElement.dataset.aep?.split(' ').includes('mip-view')){
+      buttons.set('mipmap',mipButton);buttons.get('material').after(mipButton);
+      shadingMenu.content.prepend(reload);pressed(mipButton,mode==='mipmap');
+    }else if(buttons.delete('mipmap')){
+      mipButton.remove();reload.remove();viewport.mipPreview.clear();leaveMip();
+    }
+  }
+  syncMip();
+  window.addEventListener('arachne-extensions',syncMip,{signal});
+  view.addEventListener('viewport-mip-clear',leaveMip,{signal});
   const creaseRow=check(shadingMenu.content,'仅显示折边',wireCreases,value=>{wireCreases=value;update();});
   creaseRow.title='显示边界和折边，隐藏共面三角形之间的边';
   const channelLabel=el('label','viewport-display-field'),channelSelect=document.createElement('select');
@@ -212,7 +250,7 @@ export function createViewportDisplayControls({ctx,view,viewport,change,onMode,o
     if((event.target===document.body||event.target.classList?.contains('source-material-fields'))&&['c','m','z'].includes(event.key.toLowerCase())&&view.matches(':hover'))viewportKey(event);
   },{signal});
   return {get mode(){return mode;},get channel(){return channel;},get projectLighting(){return projectLighting;},refresh,setChannels,getSceneSettings:scene.getSettings,previewSceneSettings:scene.previewSettings,setSceneSettings:scene.setSettings,
-    getState:()=>({display:mode,displayColorPreference:colorSelect.value,channelDisplay:channel,xray,wireXray,wireCreases,faceOrientation,overlays,gizmos,axis,transformGizmo:transform,projectLighting,scene:scene.getSettings()}),
+    getState:()=>({display:mode==='mipmap'?'material':mode,displayColorPreference:colorSelect.value,channelDisplay:channel,xray,wireXray,wireCreases,faceOrientation,overlays,gizmos,axis,transformGizmo:transform,projectLighting,scene:scene.getSettings()}),
     close(){for(const details of root.querySelectorAll('details[open]'))details.open=false;},
     dispose(){lifecycle.abort();scene.dispose();root.remove();}};
 }
